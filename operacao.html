@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#131713">
+  <meta name="description" content="Acompanhe os pedidos e o estoque da loja demonstrativa EDY ENERGY.">
+  <title>Operação da loja | EDY ENERGY</title>
+  <link rel="icon" href="./assets/logo-mark.webp" type="image/webp">
+  <link rel="stylesheet" href="/assets/fonts.css">
+  <link rel="stylesheet" href="./assets/operations.css">
+  <script type="module" src="./assets/operations.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#conteudo">Ir para o conteúdo</a>
+  <header class="site-header">
+    <div class="shell topbar">
+      <a class="brand" href="/#shop" aria-label="EDY Energy — Loja">
+        <img src="./assets/logo-light.webp" alt="EDY Energy" width="108" height="36">
+      </a>
+      <a class="back-link" href="/#shop"><span aria-hidden="true">←</span> Voltar à loja</a>
+    </div>
+  </header>
+
+  <main class="shell" id="conteudo" tabindex="-1">
+    <section class="hero" aria-labelledby="titulo">
+      <div class="hero-content">
+        <p class="hero-tag">Modo demonstração</p>
+        <h1 id="titulo">Operação<br>da loja<span>.</span></h1>
+        <p>Os pedidos da sua sessão aparecem aqui. Acompanhe o preparo, o envio e o estoque dos seis sabores.</p>
+      </div>
+      <div class="hero-product" aria-hidden="true">
+        <img src="./assets/can-original.webp" alt="" width="180" height="310" fetchpriority="high">
+      </div>
+    </section>
+
+    <noscript>Ative o JavaScript para consultar os pedidos e o estoque.</noscript>
+    <p class="sr-only" id="announcement" role="status"></p>
+    <section class="overview" aria-label="Resumo da operação">
+      <dl class="metrics">
+        <div><dt>Pedidos</dt><dd id="metric-orders">—</dd></div>
+        <div><dt>Em operação</dt><dd id="metric-active">—</dd></div>
+        <div><dt>Receita simulada</dt><dd id="metric-revenue">—</dd></div>
+        <div><dt>Latas disponíveis</dt><dd id="metric-stock">—</dd></div>
+      </dl>
+    </section>
+
+    <div id="feedback" class="feedback" role="alert" hidden>
+      <span id="feedback-copy"></span>
+      <button class="button" type="button" id="retry">Tentar novamente</button>
+    </div>
+
+    <div class="workspace">
+      <section class="panel" aria-labelledby="orders-title">
+        <div class="panel-header">
+          <h2 id="orders-title">Pedidos</h2>
+          <button class="button refresh" type="button" id="refresh">
+            <span aria-hidden="true">↻</span> Atualizar
+          </button>
+        </div>
+        <p class="panel-message" id="orders-loading" role="status">Carregando pedidos…</p>
+        <div class="empty" id="orders-empty" hidden>
+          <span class="empty-icon" aria-hidden="true">↗</span>
+          <h3>Nenhum pedido por aqui</h3>
+          <p>Monte um pack na loja e conclua o pagamento simulado para acompanhar o pedido.</p>
+          <a class="button button-primary" href="/#shop">Montar um pack <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="orders" id="orders"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="inventory-title">
+        <div class="panel-header">
+          <h2 id="inventory-title">Estoque</h2>
+          <span class="panel-label">Disponível / inicial</span>
+        </div>
+        <p class="panel-message" id="inventory-loading" role="status">Carregando estoque…</p>
+        <ul class="inventory" id="inventory"></ul>
+      </section>
+    </div>
+  </main>
+
+  <footer class="shell footer">
+    <span>EDY ENERGY</span>
+    <span>Pagamentos e envios simulados</span>
+  </footer>
+
+  <template id="order-template">
+    <details class="order">
+      <summary class="order-summary">
+        <span class="order-identity">
+          <strong data-order-id></strong>
+          <time data-order-date></time>
+        </span>
+        <span class="status" data-order-status></span>
+        <strong class="order-total" data-order-total></strong>
+        <span class="order-chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="order-body">
+        <ul class="line-items" data-order-items></ul>
+        <div class="order-actions" data-order-actions></div>
+      </div>
+    </details>
+  </template>
+
+  <template id="stock-template">
+    <li class="stock">
+      <div class="stock-art"><img alt="" width="31" height="48" decoding="async"></div>
+      <div class="stock-info">
+        <strong data-stock-name></strong>
+        <div class="stock-bar" aria-hidden="true"><span></span></div>
+      </div>
+      <div class="stock-quantity">
+        <strong data-stock-units></strong><span data-stock-initial></span>
+      </div>
+    </li>
+  </template>
+</body>
+</html>

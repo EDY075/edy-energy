@@ -20,7 +20,7 @@ O vídeo mostra o carrossel 3D, os seis sabores e a montagem de um pack na loja 
 
 O EDY ENERGY explora como uma mesma lata pode conduzir a navegação de uma vitrine inteira. Na abertura, ela faz parte de um carrossel com cores, tipografia e partículas próprias de cada sabor. Na rolagem, muda de posição e enquadramento para acompanhar a apresentação da fórmula e chegar à grade da loja.
 
-A loja é demonstrativa. A seleção do pack, os preços, o carrinho e a confirmação de pedido funcionam no navegador, sem integração de pagamento ou envio de pedidos.
+A loja é demonstrativa. A vitrine mantém o carrinho no navegador e envia a seleção ao Worker para simular o pagamento. O checkout calcula o preço e baixa o estoque dos sabores ao registrar o pedido.
 
 ## O que você encontra
 
@@ -31,7 +31,16 @@ A loja é demonstrativa. A seleção do pack, os preços, o carrinho e a confirm
 | **Fórmula em movimento** | A rolagem leva a lata por etapas que apresentam os ingredientes da marca conceito. |
 | **Vitrine interativa** | Veja as seis latas em cards interativos e adicione unidades ao carrinho de demonstração. |
 | **Montador de pack** | Combine até seis latas. A composição visual e o valor exibido acompanham a seleção. |
-| **Carrinho local** | Revise os itens e o total, limpe a seleção ou teste a confirmação do pedido. O navegador guarda o pack e o carrinho entre visitas. |
+| **Checkout demonstrativo** | Revise unidades e packs, simule o pagamento e abra o pedido confirmado. O navegador guarda o pack e o carrinho entre visitas. |
+| **Operação da loja** | Acompanhe o estoque dos seis sabores, avance pedidos para preparo e envio ou cancele um pedido para devolver suas latas ao estoque. |
+
+## Experimente a operação da loja
+
+1. Adicione uma lata na loja ou monte um pack e abra o carrinho.
+2. Selecione **Simular pagamento**. O pedido recebe um número e o estoque dos sabores diminui.
+3. Abra **Ver pedido no painel** para acompanhar e atualizar o status. O painel também fica disponível em `/operacao`.
+
+Cada navegador recebe uma sessão de demonstração com pedidos e estoque próprios. A operação usa somente dados de exemplo. O checkout não coleta dados pessoais, credenciais de pagamento ou endereço de entrega.
 
 ## Três prelúdios
 
@@ -70,10 +79,10 @@ Na prévia local, use `?intro=a`, `?intro=b` ou `?intro=c` para selecionar a abe
 | **HTML, CSS e JavaScript** | Estrutura, layout responsivo, navegação, animações e lógica do carrinho. |
 | **Three.js 0.160.0 e WebGL** | Cena compartilhada para as latas 3D e sua iluminação. |
 | **Canvas 2D e Web Audio API** | Efeitos gráficos da abertura e sons de interação. |
-| **WebP e fontes incorporadas** | Rótulos, imagens das latas, elementos gráficos e tipografia Archivo Black, Inter e DM Mono. |
-| **Cloudflare Workers Static Assets** | Hospedagem estática e roteamento da página 404. |
+| **WebP, Archivo Black e Inter** | Rótulos e imagens das latas, títulos e texto da interface. As duas fontes são servidas localmente. |
+| **Cloudflare Workers e Durable Objects SQLite** | Hospedagem, API e pedidos por sessão. O registro do pedido, a baixa de estoque e a chave de reenvio são gravados juntos. |
 
-O front-end está concentrado em [index.html](index.html) e funciona sem etapa de build. A prévia local também precisa de acesso à internet para carregar o Three.js pelo jsDelivr.
+A vitrine e o painel funcionam sem etapa de build do frontend. A prévia local precisa do Wrangler para a API e de acesso à internet para carregar o Three.js pelo jsDelivr.
 
 ## Executar localmente
 
@@ -82,10 +91,15 @@ Use Git, Node.js 22.12 ou superior com npm e um navegador com suporte a WebGL pa
 ```sh
 git clone https://github.com/EDY075/edy-energy.git
 cd edy-energy
-npx wrangler dev --local
+npx wrangler@4.166.0 dev --local
 ```
 
 Abra o endereço indicado pelo Wrangler, normalmente [http://localhost:8787/](http://localhost:8787/). Uma rota inexistente abre a página 404 customizada, que também inclui uma simulação visual do estado 503.
+
+### Verificação da demonstração
+
+- Chromium com viewports emulados de 320 × 568 a 1920 × 1080, incluindo o breakpoint de 820 px e celular em paisagem. A verificação cobriu navegação entre Sabores, Fórmula, Loja e Pack, acesso ao carrinho, leitura durante a rolagem e movimento reduzido.
+- Compra por toque no Chromium com carrinho salvo da versão anterior, pack, reenvio após resposta perdida e avanço do pedido no painel. A API local também foi exercitada com compras concorrentes, estoque insuficiente, cancelamento e sessões isoladas.
 
 Para publicar uma cópia na sua conta, ajuste o nome do Worker em `wrangler.jsonc`, autentique-se e execute a publicação. [Guia do Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/get-started/).
 
@@ -98,10 +112,12 @@ npx wrangler deploy
 
 ```text
 edy-energy/
-├── index.html                  # interface, dados, motion e cena 3D
+├── index.html                  # vitrine, motion e cena 3D
+├── operacao.html               # painel de pedidos e estoque
 ├── 404.html                    # página 404 temática com modo visual 503
 ├── manifest.json               # nome, ícone e cores do app
-├── wrangler.jsonc              # configuração do Cloudflare Workers Static Assets
+├── worker/index.mjs            # API, estado por sessão e atualização de estoque
+├── wrangler.jsonc              # Worker, Durable Object e arquivos estáticos
 ├── .assetsignore               # exclusões da publicação estática
 ├── prompts-latas-edy-energy.md # referências de direção de arte para os rótulos
 └── assets/                     # marca, banner, rótulos, latas e partículas
