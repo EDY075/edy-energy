@@ -18,7 +18,8 @@ function normalizeItem(item) {
   if (kind !== 'unit' && kind !== 'pack') return null;
   const limit = kind === 'unit' ? 1 : MAX_PACK;
   if (!Array.isArray(skus) || skus.length < 1 || skus.length > limit) return null;
-  if (skus.some(sku => !KNOWN_SKUS.has(sku))) return null;
+  if (skus.some(sku => !KNOWN_SKUS.has(sku) &&
+      !(kind === 'unit' && typeof sku === 'string' && /^extra-[1-9]\d?$/.test(sku)))) return null;
   return { kind, skus };
 }
 

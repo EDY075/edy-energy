@@ -18,16 +18,21 @@
       <a class="brand" href="/#shop" aria-label="EDY Energy — Loja">
         <img src="./assets/logo-dark.webp" alt="EDY Energy" width="168" height="44">
       </a>
-      <a class="back-link" href="/#shop"><span aria-hidden="true">←</span> Voltar à loja</a>
+      <a class="back-link" href="/#shop">Voltar à loja</a>
     </div>
   </header>
 
   <main class="shell" id="conteudo" tabindex="-1">
     <section class="hero" aria-labelledby="titulo">
+      <div class="hero-motion" aria-hidden="true">
+        <img class="hero-mark" src="./assets/logo-mark.webp" alt="" width="440" height="440">
+        <img class="hero-shard hero-shard-one" src="./assets/bit-original.webp" alt="" width="96" height="96">
+        <img class="hero-shard hero-shard-two" src="./assets/bit-original.webp" alt="" width="96" height="96">
+      </div>
       <div class="hero-content">
         <p class="hero-tag">Modo demonstração</p>
         <h1 id="titulo">Operação<br>da loja</h1>
-        <p>Os pedidos da sua sessão aparecem aqui. Acompanhe o preparo, o envio e o estoque dos seis sabores.</p>
+        <p>Acompanhe pedidos, reponha estoque e prepare os próximos sabores da loja.</p>
       </div>
       <div class="hero-product" aria-hidden="true">
         <img src="./assets/can-original.webp" alt="" width="180" height="310" fetchpriority="high">
@@ -41,7 +46,7 @@
         <div><dt>Pedidos</dt><dd id="metric-orders">—</dd></div>
         <div><dt>Em operação</dt><dd id="metric-active">—</dd></div>
         <div><dt>Receita simulada</dt><dd id="metric-revenue">—</dd></div>
-        <div><dt>Latas disponíveis</dt><dd id="metric-stock">—</dd></div>
+        <div><dt>Latas em estoque</dt><dd id="metric-stock">—</dd></div>
       </dl>
     </section>
 
@@ -54,29 +59,54 @@
       <section class="panel" aria-labelledby="orders-title">
         <div class="panel-header">
           <h2 id="orders-title">Pedidos</h2>
-          <button class="button refresh" type="button" id="refresh">
-            <span aria-hidden="true">↻</span> Atualizar
-          </button>
+          <button class="button refresh" type="button" id="refresh">Atualizar</button>
         </div>
         <p class="panel-message" id="orders-loading" role="status">Carregando pedidos…</p>
         <div class="empty" id="orders-empty" hidden>
           <h3>Nenhum pedido por aqui</h3>
           <p>Monte um pack na loja e conclua o pagamento simulado para acompanhar o pedido.</p>
-          <a class="button button-primary" href="/#range">Montar um pack <span aria-hidden="true">→</span></a>
+          <a class="button button-primary" href="/#range">Montar um pack</a>
         </div>
         <div class="orders" id="orders"></div>
       </section>
 
       <section class="panel" aria-labelledby="inventory-title">
-        <div class="panel-header">
-          <h2 id="inventory-title">Estoque</h2>
-          <span class="panel-label">Disponível / inicial</span>
+        <div class="panel-header stock-header">
+          <div><h2 id="inventory-title">Estoque</h2><p class="panel-label">Disponível / abastecido</p></div>
+          <button class="button button-primary" type="button" id="product-add">Novo sabor</button>
         </div>
         <p class="panel-message" id="inventory-loading" role="status">Carregando estoque…</p>
         <ul class="inventory" id="inventory"></ul>
       </section>
     </div>
   </main>
+
+  <dialog class="product-dialog" id="product-dialog" aria-labelledby="product-dialog-title">
+    <form id="product-form">
+      <h2 id="product-dialog-title">Novo sabor</h2>
+      <input type="hidden" id="product-sku">
+      <label class="field" id="product-name-field" for="product-name">Nome do sabor
+        <input id="product-name" type="text" minlength="2" maxlength="40" required placeholder="Ex.: Limão Elétrico">
+      </label>
+      <label class="field field-color" id="product-color-field" for="product-color">Cor do card
+        <input id="product-color" type="color" value="#56c41d">
+      </label>
+      <label class="field" for="product-quantity"><span id="product-quantity-label">Quantidade inicial</span>
+        <input id="product-quantity" type="number" min="0" max="999" step="1" value="0" required>
+      </label>
+      <label class="field" for="product-status">Disponibilidade
+        <select id="product-status">
+          <option value="available">Disponível na loja</option>
+          <option value="coming-soon">Em breve</option>
+        </select>
+      </label>
+      <p class="product-error" id="product-error" role="alert" hidden></p>
+      <div class="product-actions">
+        <button class="button" id="product-cancel" type="button">Cancelar</button>
+        <button class="button button-primary" id="product-submit" type="submit">Salvar sabor</button>
+      </div>
+    </form>
+  </dialog>
 
   <footer class="shell footer">
     <span>EDY ENERGY</span>
@@ -92,7 +122,7 @@
         </span>
         <span class="status" data-order-status></span>
         <strong class="order-total" data-order-total></strong>
-        <span class="order-chevron" aria-hidden="true"></span>
+        <span class="order-view" aria-hidden="true"><span>Ver itens</span><span>Fechar</span></span>
       </summary>
       <div class="order-body">
         <ul class="line-items" data-order-items></ul>
@@ -104,8 +134,12 @@
   <template id="stock-template">
     <li class="stock">
       <strong class="stock-name" data-stock-name></strong>
-      <div class="stock-art"><img alt="" width="30" height="64" decoding="async"></div>
-      <div class="stock-quantity"><strong data-stock-units></strong><span data-stock-initial></span></div>
+      <div class="stock-art"><img alt="" width="30" height="64" decoding="async"><span data-new-product hidden aria-hidden="true"></span></div>
+      <span class="stock-status" data-stock-status hidden></span>
+      <div class="stock-controls">
+        <div class="stock-quantity"><strong data-stock-units></strong><span data-stock-initial></span></div>
+        <button type="button" class="stock-edit" data-stock-edit>Gerenciar</button>
+      </div>
     </li>
   </template>
 </body>

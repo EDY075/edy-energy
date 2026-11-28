@@ -77,3 +77,11 @@ export async function createOrder(items, idempotencyKey) {
 export function updateOrderStatus(id, status) {
   return requestStore(`/orders/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status } });
 }
+
+export function createProduct(product) {
+  return requestStore('/products', { method: 'POST', body: product });
+}
+
+export function updateProduct(sku, changes) {
+  return requestStore(`/products/${encodeURIComponent(sku)}`, { method: 'PATCH', body: changes });
+}

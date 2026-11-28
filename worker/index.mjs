@@ -4,9 +4,18 @@ import { getLinePriceCents, MAX_CART_LINES, MAX_ORDER_UNITS, MAX_PACK, PRODUCTS 
 const SESSION_HEADER = 'X-EDY-Demo-Session';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ORDER_PATH = /^\/api\/store\/orders\/(EDY-\d{4})$/;
+const SKU = /^(?:[a-z]+|extra-[1-9]\d?)$/;
+const PRODUCT_PATH = /^\/api\/store\/products\/([^/]+)$/;
+const PRODUCT_STATUSES = new Set(['available', 'coming-soon']);
 const MAX_BODY_BYTES = 8192;
 const MAX_DEMO_ORDERS = 100;
-const PRODUCTS_BY_SKU = new Map(PRODUCTS.map(product => [product.sku, product]));
+const MAX_EXTRA_PRODUCTS = 40;
+const MAX_STOCK_ENTRY = 999;
+const MAX_STOCK_TOTAL = 999999;
+const MAX_CATALOG_RETRIES = 100;
+const INITIAL_PRODUCTS = Object.fromEntries(PRODUCTS.map(product => [
+  product.sku, { ...product, status: 'available', builtIn: true }
+]));
 const INITIAL_INVENTORY = Object.fromEntries(PRODUCTS.map(({ sku, initialStock }) => [sku, initialStock]));
 const TRANSITIONS = {
   paid: ['preparing', 'cancelled'],
@@ -24,6 +33,51 @@ function json(body, status = 200, headers = {}) {
 
 function error(status, message) {
   return { status, body: { error: message } };
+}
+
+function getProducts(kv) {
+  return { ...INITIAL_PRODUCTS, ...kv.get('catalog') };
+}
+
+function getInventory(kv) {
+  return { ...INITIAL_INVENTORY, ...kv.get('inventory') };
+}
+
+function matchProductName(name) {
+  return name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+function catalogRequestKey(body) {
+  const key = body?.idempotencyKey;
+  if (key === undefined) return { requestKey: null };
+  if (typeof key !== 'string' || !UUID.test(key)) return error(400, 'Identificador da atualização inválido.');
+  return { requestKey: key.toLowerCase() };
+}
+
+function parseProduct(body) {
+  const { quantity, status, color } = body ?? {};
+  const name = typeof body?.name === 'string' ? body.name.normalize('NFC').trim().replace(/ +/g, ' ') : '';
+  if (name.length < 2 || name.length > 40 || /[\p{Cc}\p{Cf}]/u.test(name)) {
+    return error(400, 'Informe um nome com 2 a 40 caracteres.');
+  }
+  if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) {
+    return error(400, 'Informe uma cor no formato hexadecimal de seis dígitos.');
+  }
+  if (!Number.isInteger(quantity) || quantity < 0 || quantity > MAX_STOCK_ENTRY) {
+    return error(400, `Informe um estoque inicial de 0 a ${MAX_STOCK_ENTRY} latas.`);
+  }
+  if (!PRODUCT_STATUSES.has(status)) return error(400, 'Disponibilidade inválida.');
+  return { name, quantity, productStatus: status, color: color.toLowerCase() };
+}
+
+function parseProductUpdate(body) {
+  const { quantity, status } = body ?? {};
+  if (quantity === undefined && status === undefined) return error(400, 'Informe a reposição ou disponibilidade.');
+  if (quantity !== undefined && (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_STOCK_ENTRY)) {
+    return error(400, `A reposição aceita de 1 a ${MAX_STOCK_ENTRY} latas.`);
+  }
+  if (status !== undefined && !PRODUCT_STATUSES.has(status)) return error(400, 'Disponibilidade inválida.');
+  return { quantity: quantity ?? 0, productStatus: status };
 }
 
 async function readJson(request) {
@@ -67,7 +121,7 @@ function parseOrder(body) {
     const { kind, skus } = item ?? {};
     const maxUnits = kind === 'unit' ? 1 : MAX_PACK;
     if ((kind !== 'unit' && kind !== 'pack') || !Array.isArray(skus) ||
-        skus.length === 0 || skus.length > maxUnits || !skus.every(sku => PRODUCTS_BY_SKU.has(sku))) {
+        skus.length === 0 || skus.length > maxUnits || !skus.every(sku => typeof sku === 'string' && SKU.test(sku))) {
       return error(400, 'O carrinho contém um item inválido.');
     }
     unitCount += skus.length;
@@ -82,12 +136,69 @@ function parseOrder(body) {
 export class DemoStore extends DurableObject {
   snapshot() {
     const { kv } = this.ctx.storage;
-    const available = kv.get('inventory') ?? INITIAL_INVENTORY;
+    const available = getInventory(kv);
     const orders = Array.from(kv.list({ prefix: 'order:', reverse: true }), ([, order]) => order);
-    const inventory = PRODUCTS.map(({ sku, initialStock }) => ({
-      sku, initialStock, available: available[sku] ?? initialStock
+    const inventory = Object.values(getProducts(kv)).map(product => ({
+      ...product, available: available[product.sku]
     }));
     return { orders, inventory };
+  }
+
+  #mutateCatalog(requestKey, signature, mutate) {
+    const storage = this.ctx.storage;
+    const { kv } = storage;
+    return storage.transactionSync(() => {
+      if (!requestKey) return mutate(kv);
+      const requests = kv.get('catalog-requests') ?? [];
+      const previous = requests.find(request => request.key === requestKey);
+      if (previous) {
+        if (previous.signature !== signature) return error(409, 'Esta solicitação já foi usada em outra atualização.');
+        return previous.result;
+      }
+
+      const result = mutate(kv);
+      if (result.status < 400) {
+        requests.push({ key: requestKey, signature, result });
+        kv.put('catalog-requests', requests.slice(-MAX_CATALOG_RETRIES));
+      }
+      return result;
+    });
+  }
+
+  createProduct({ name, color, quantity, productStatus, requestKey }) {
+    const signature = JSON.stringify(['create', name, color, quantity, productStatus]);
+    return this.#mutateCatalog(requestKey, signature, kv => {
+      const products = Object.values(getProducts(kv));
+      const sequence = products.length - PRODUCTS.length + 1;
+      if (sequence > MAX_EXTRA_PRODUCTS) return error(409, 'A sessão atingiu o limite de novos sabores.');
+      if (products.some(product => matchProductName(product.name) === matchProductName(name))) {
+        return error(409, 'Já existe um sabor com esse nome.');
+      }
+
+      const sku = `extra-${sequence}`;
+      const product = { sku, name, color, status: productStatus, initialStock: quantity, builtIn: false };
+      kv.put('catalog', { ...kv.get('catalog'), [sku]: product });
+      kv.put('inventory', { ...getInventory(kv), [sku]: quantity });
+      return { status: 201, body: { product: { ...product, available: quantity } } };
+    });
+  }
+
+  updateProduct(sku, { quantity, productStatus, requestKey }) {
+    const signature = JSON.stringify(['update', sku, quantity, productStatus]);
+    return this.#mutateCatalog(requestKey, signature, kv => {
+      const products = getProducts(kv);
+      if (!Object.hasOwn(products, sku)) return error(404, 'Sabor não encontrado nesta sessão.');
+      const current = products[sku];
+      const initialStock = current.initialStock + quantity;
+      if (initialStock > MAX_STOCK_TOTAL) return error(409, 'O estoque total abastecido atingiu o limite da sessão.');
+      const product = { ...current, initialStock, status: productStatus ?? current.status };
+      const inventory = getInventory(kv);
+      const available = inventory[sku] + quantity;
+
+      kv.put('catalog', { ...kv.get('catalog'), [sku]: product });
+      if (quantity) kv.put('inventory', { ...inventory, [sku]: available });
+      return { status: 200, body: { product: { ...product, available } } };
+    });
   }
 
   createOrder({ idempotencyKey, lines, unitCount }) {
@@ -108,11 +219,19 @@ export class DemoStore extends DurableObject {
       const sequence = (kv.get('sequence') ?? 0) + 1;
       if (sequence > MAX_DEMO_ORDERS) return error(409, 'A sessão atingiu o limite de pedidos da demonstração.');
 
-      const inventory = { ...INITIAL_INVENTORY, ...kv.get('inventory') };
-      for (const { skus } of lines) {
+      const inventory = getInventory(kv);
+      const products = getProducts(kv);
+      for (const { kind, skus } of lines) {
         for (const sku of skus) {
+          const product = Object.hasOwn(products, sku) ? products[sku] : null;
+          if (!product || (kind === 'pack' && !product.builtIn)) {
+            return error(400, 'O carrinho contém um item inválido.');
+          }
+          if (product.status === 'coming-soon') {
+            return error(409, `${product.name} ainda não está disponível.`);
+          }
           if (inventory[sku] <= 0) {
-            return error(409, `Estoque insuficiente para ${PRODUCTS_BY_SKU.get(sku).name}.`);
+            return error(409, `Estoque insuficiente para ${product.name}.`);
           }
           inventory[sku] -= 1;
         }
@@ -149,7 +268,7 @@ export class DemoStore extends DurableObject {
       if (!TRANSITIONS[order.status].includes(status)) return error(409, 'O pedido não pode avançar para esse status.');
 
       if (status === 'cancelled') {
-        const inventory = { ...INITIAL_INVENTORY, ...kv.get('inventory') };
+        const inventory = getInventory(kv);
         for (const { skus } of order.items) {
           for (const sku of skus) inventory[sku] += 1;
         }
@@ -168,8 +287,9 @@ export default {
     if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 
     const orderId = pathname.match(ORDER_PATH)?.[1];
-    const routes = { '/api/store': 'GET', '/api/store/orders': 'POST' };
-    const method = orderId ? 'PATCH' : routes[pathname];
+    const productSku = pathname.match(PRODUCT_PATH)?.[1];
+    const routes = { '/api/store': 'GET', '/api/store/orders': 'POST', '/api/store/products': 'POST' };
+    const method = orderId || productSku ? 'PATCH' : routes[pathname];
     if (!method) return json({ error: 'Rota não encontrada.' }, 404);
     if (request.method !== method) return json({ error: 'Método não permitido.' }, 405, { Allow: method });
 
@@ -188,10 +308,29 @@ export default {
       const payload = await readJson(request);
       if (payload.status) return json(payload.body, payload.status);
 
-      if (method === 'POST') {
+      if (pathname === '/api/store/orders') {
         const checkout = parseOrder(payload.body);
         if (checkout.status) return json(checkout.body, checkout.status);
         const result = await store.createOrder(checkout);
+        return json(result.body, result.status);
+      }
+
+      if (pathname === '/api/store/products') {
+        const product = parseProduct(payload.body);
+        if (product.status) return json(product.body, product.status);
+        const requestKey = catalogRequestKey(payload.body);
+        if (requestKey.status) return json(requestKey.body, requestKey.status);
+        const result = await store.createProduct({ ...product, ...requestKey });
+        return json(result.body, result.status);
+      }
+
+      if (productSku) {
+        if (!SKU.test(productSku)) return json({ error: 'Código de sabor inválido.' }, 400);
+        const product = parseProductUpdate(payload.body);
+        if (product.status) return json(product.body, product.status);
+        const requestKey = catalogRequestKey(payload.body);
+        if (requestKey.status) return json(requestKey.body, requestKey.status);
+        const result = await store.updateProduct(productSku, { ...product, ...requestKey });
         return json(result.body, result.status);
       }
 

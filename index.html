@@ -1317,6 +1317,54 @@ body.intro-3d #gl {
   stroke-linecap: round;
 }
 
+.card .add:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+
+.card-stock {
+  position: absolute;
+  left: 9px;
+  bottom: 14px;
+  z-index: 3;
+  max-width: calc(100% - 55px);
+  border-radius: 99px;
+  padding: 5px 8px;
+  background: var(--ink);
+  color: var(--cream);
+  font-size: clamp(10px, 1.1vw, 13px);
+  font-weight: 700;
+}
+
+.store-extension { margin-top: clamp(32px, 5vw, 72px); }
+.store-extension h3 { margin-bottom: 18px; font-size: clamp(25px, 4vw, 50px); }
+.extra-flavors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+  list-style: none;
+}
+.extra-flavor {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 9px;
+  min-width: 0;
+  border: 1px solid #16171c33;
+  border-top: 8px solid var(--extra-color);
+  border-radius: 14px;
+  padding: 14px;
+  background: #fcfaf6;
+  overflow-wrap: anywhere;
+}
+.extra-flavor button, .extra-status {
+  min-height: 38px;
+  border-radius: 99px;
+  padding: 8px 12px;
+  background: var(--ink);
+  color: var(--cream);
+  font-size: 13px;
+  font-weight: 700;
+}
+.thumb:disabled { opacity: .4; cursor: not-allowed; }
+
 /* ===== Section 4: Builder ===== */
 #range {
   position: relative;
@@ -2437,6 +2485,10 @@ body.intro-3d #gl {
     <p class="shop-cap" id="shopCap">Seis sabores explosivos.<br>Fórmula de alta performance.<br>Escolha o seu favorito<br>(ou prove todos).</p>
   </div>
   <div class="cards" id="cards"></div>
+  <section class="store-extension" id="extraFlavors" aria-labelledby="extraFlavorsTitle" hidden>
+    <h3 class="disp" id="extraFlavorsTitle">Novos sabores</h3>
+    <ul class="extra-flavors" id="extraFlavorList"></ul>
+  </section>
 </section>
 
 <!-- Section 4: Build Your Pack (up to 6 cans) -->
@@ -2540,7 +2592,7 @@ body.intro-3d #gl {
 <script type="module">
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { createOrder } from './assets/store-api.mjs';
+import { createOrder, getStore } from './assets/store-api.mjs';
 import { createCart } from './assets/store-cart.mjs';
 import { PRODUCTS, UNIT_PRICE_CENTS, MAX_PACK, MAX_ORDER_UNITS, getLinePriceCents, getPackPriceCents } from './assets/store-catalog.mjs';
 
@@ -2548,6 +2600,9 @@ import { PRODUCTS, UNIT_PRICE_CENTS, MAX_PACK, MAX_ORDER_UNITS, getLinePriceCent
 const BH = 2.54; // Proporção esguia real de lata 473ml (raio 0.5, altura total 2.54)
 const UNIT_PRICE = UNIT_PRICE_CENTS / 100;
 const products = new Map(PRODUCTS.map(product => [product.sku, product]));
+const merchandise = new Map();
+const productName = sku => products.get(sku)?.name ?? 'Sabor cadastrado';
+const productNotice = product => product?.status === 'coming-soon' ? 'Em breve' : product?.available === 0 ? 'Sem estoque' : '';
 
 const FLAVORS = [
   {
@@ -2994,7 +3049,7 @@ try {
   const savedPack = JSON.parse(localStorage.getItem('edy_pack_slots') || 'null');
   if (Array.isArray(savedPack) && savedPack.length === MAX_PACK) {
     savedPack.forEach((v, i) => {
-      pack[i] = (typeof v === 'number' && v >= 0 && v < FLAVORS.length) ? v : null;
+      pack[i] = (Number.isInteger(v) && v >= 0 && v < FLAVORS.length) ? v : null;
     });
     if (pack.some(v => v !== null)) {
       packTouched = true;
@@ -3133,8 +3188,11 @@ const cardEls = FLAVORS.map((f, idx) => {
   addBtn.className = 'add';
   addBtn.setAttribute('aria-label', `Adicionar 1 lata de ${f.name} ao carrinho`);
   addBtn.innerHTML = '<svg viewBox="0 0 16 16" fill="none"><path d="M8 2.5v11M2.5 8h11"/></svg>';
+  const stockLabel = document.createElement('span');
+  stockLabel.className = 'card-stock';
+  stockLabel.hidden = true;
 
-  card.append(nameEl, pk, addBtn);
+  card.append(nameEl, pk, stockLabel, addBtn);
   cardsEl.appendChild(card);
 
   card.addEventListener('pointerenter', () => {
@@ -3196,7 +3254,7 @@ const cardEls = FLAVORS.map((f, idx) => {
     flyToCart([pk], { kind: 'unit', skus: [f.slug] });
   });
 
-  return { card, pk, addBtn };
+  return { card, pk, addBtn, stockLabel };
 });
 
 // 4. Builder thumbnails
@@ -3250,11 +3308,12 @@ const thumbEls = FLAVORS.map((f, idx) => {
 pickAllBtn.addEventListener('click', () => {
   packTouched = true;
   const filled = pack.filter(v => v !== null).length;
-  if (filled === MAX_PACK) {
+  const available = FLAVORS.flatMap((flavor, i) => productNotice(merchandise.get(flavor.slug)) ? [] : [i]);
+  if (filled >= available.length) {
     for (let i = 0; i < MAX_PACK; i++) pack[i] = null;
     updatePackUI(null);
   } else {
-    for (let i = 0; i < MAX_PACK; i++) pack[i] = i;
+    for (let i = 0; i < MAX_PACK; i++) pack[i] = available[i] ?? null;
     updatePackUI(FLAVORS[activeFlavour].color);
   }
 });
@@ -3345,14 +3404,21 @@ function updatePackUI(pickedColor) {
   const { total, save } = calcPackPricing(filledCount);
   packNumEl.textContent = String(Math.max(3, filledCount || 6));
   packSaveEl.textContent = save > 0 ? `R$ ${save}` : 'R$ 12';
-  pickAllBtn.textContent = filledCount === MAX_PACK ? 'Limpar seleção' : 'Selecionar todos (6)';
+  const available = FLAVORS.filter(({ slug }) => !productNotice(merchandise.get(slug))).length;
+  pickAllBtn.disabled = !available && !filledCount;
+  pickAllBtn.textContent = filledCount >= available && filledCount > 0 ? 'Limpar seleção' : `Selecionar todos (${available})`;
 
   if (packTouched) {
     try { localStorage.setItem('edy_pack_slots', JSON.stringify(pack)); } catch {}
   }
 
   if (!buyLocked) {
-    if (filledCount >= 1) {
+    const hasUnavailable = activeIndices.some(index => productNotice(merchandise.get(FLAVORS[pack[index]].slug)));
+    if (hasUnavailable) {
+      buyBtn.disabled = true;
+      buyLabel.textContent = 'Remova os sabores indisponíveis';
+      buyPrice.style.display = 'none';
+    } else if (filledCount >= 1) {
       buyBtn.disabled = false;
       buyLabel.textContent = filledCount === 1
         ? 'Adicionar 1 lata'
@@ -3384,15 +3450,40 @@ function renderCart() {
     cartLimit.textContent = `A nova tentativa cobre ${formatBRL(attemptCents / 100)}. Os itens adicionados depois ficam no carrinho.`;
   }
 
-  cartList.innerHTML = items.map(({ kind, skus }, index) => {
+  const rows = items.map(({ kind, skus }, index) => {
     const unit = kind === 'unit';
-    const title = unit ? `Lata ${products.get(skus[0]).name}` : `Pack EDY · ${skus.length} ${skus.length === 1 ? 'lata' : 'latas'}`;
-    const detail = unit ? '473 ml · Unidade' : skus.map(sku => products.get(sku).name).join(' + ');
-    const price = formatBRL(getLinePriceCents(kind, skus.length) / 100);
-    const locked = checkoutBusy || (pending && index < pending.lineCount);
-    return `<li class="cart-item"><div><strong>${title}</strong><small>${detail}</small></div>
-      <div class="cart-item-actions"><span>${price}</span><button class="cart-remove" type="button" data-remove="${index}" aria-label="Remover ${title}" ${locked ? 'disabled' : ''}>×</button></div></li>`;
-  }).join('') || '<li class="cart-empty">Nenhuma lata adicionada ainda.</li>';
+    const title = document.createElement('strong');
+    title.textContent = unit ? `Lata ${productName(skus[0])}` : `Pack EDY · ${skus.length} ${skus.length === 1 ? 'lata' : 'latas'}`;
+    const detail = document.createElement('small');
+    detail.textContent = unit ? '473 ml · Unidade' : skus.map(productName).join(' + ');
+    const description = document.createElement('div');
+    description.append(title, detail);
+
+    const price = document.createElement('span');
+    price.textContent = formatBRL(getLinePriceCents(kind, skus.length) / 100);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'cart-remove';
+    remove.dataset.remove = String(index);
+    remove.setAttribute('aria-label', `Remover ${title.textContent}`);
+    remove.textContent = '×';
+    remove.disabled = checkoutBusy || !!(pending && index < pending.lineCount);
+    const actions = document.createElement('div');
+    actions.className = 'cart-item-actions';
+    actions.append(price, remove);
+
+    const row = document.createElement('li');
+    row.className = 'cart-item';
+    row.append(description, actions);
+    return row;
+  });
+  if (!rows.length) {
+    const empty = document.createElement('li');
+    empty.className = 'cart-empty';
+    empty.textContent = 'Nenhuma lata adicionada ainda.';
+    rows.push(empty);
+  }
+  cartList.replaceChildren(...rows);
   const cents = items.reduce((sum, item) => sum + getLinePriceCents(item.kind, item.skus.length), 0);
   cartTotal.textContent = formatBRL(cents / 100);
 }
@@ -3473,6 +3564,7 @@ cartCheckout.addEventListener('click', async () => {
     confirmOperations.href = `./operacao.html?pedido=${encodeURIComponent(order.id)}`;
     cartPop.classList.add('confirmed');
     if (cartPop.classList.contains('open')) confirmOperations.focus();
+    void refreshStoreCatalog();
   } catch (error) {
     if (error.definitive && attempt) {
       await cart.update(state => {
@@ -3480,6 +3572,7 @@ cartCheckout.addEventListener('click', async () => {
       });
     }
     cartStatus.textContent = error.message || 'Não foi possível confirmar o pedido. Tente novamente.';
+    if (error.definitive) void refreshStoreCatalog();
   } finally {
     checkoutBusy = false;
     renderCart();
@@ -4910,7 +5003,7 @@ const rangeObs = new IntersectionObserver(entries => {
       const delays = reducedMotion ? [0, 0, 0, 0, 0, 0] : [140, 240, 340, 440, 540, 640];
       picks.forEach((fIdx, sIdx) => {
         setTimeout(() => {
-          if (packTouched || pack[sIdx] !== null) return;
+          if (packTouched || pack[sIdx] !== null || productNotice(merchandise.get(FLAVORS[fIdx].slug))) return;
           pack[sIdx] = fIdx;
           updatePackUI(FLAVORS[fIdx].color);
         }, delays[sIdx]);
@@ -5763,6 +5856,66 @@ function tick(now) {
   }
 }
 
+/* ===================== Edition availability ===================== */
+const extraSection = document.getElementById('extraFlavors');
+const extraList = document.getElementById('extraFlavorList');
+let catalogRequest = 0;
+let catalogVersion = '';
+
+function buildExtraFlavor(product) {
+  const entry = document.createElement('li');
+  entry.className = 'extra-flavor';
+  entry.style.setProperty('--extra-color', product.color);
+  const title = document.createElement('strong');
+  title.textContent = product.name;
+  entry.append(title);
+  const notice = productNotice(product);
+  if (notice) {
+    const status = document.createElement('span');
+    status.className = 'extra-status';
+    status.textContent = notice;
+    entry.append(status);
+  } else {
+    const price = document.createElement('span');
+    price.textContent = formatBRL(UNIT_PRICE);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Adicionar';
+    button.setAttribute('aria-label', `Adicionar ${product.name} ao carrinho`);
+    button.addEventListener('click', () => addCartItem({ kind: 'unit', skus: [product.sku] }));
+    entry.append(price, button);
+  }
+  return entry;
+}
+
+async function refreshStoreCatalog() {
+  const request = ++catalogRequest;
+  let inventory;
+  try { ({ inventory } = await getStore()); } catch { return; }
+  if (request !== catalogRequest || !Array.isArray(inventory)) return;
+  const version = JSON.stringify(inventory);
+  if (version === catalogVersion) return;
+  catalogVersion = version;
+
+  for (const product of inventory) {
+    merchandise.set(product.sku, product);
+    if (!product.builtIn) products.set(product.sku, product);
+  }
+  FLAVORS.forEach(({ slug }, index) => {
+    const { addBtn, stockLabel } = cardEls[index];
+    const notice = productNotice(merchandise.get(slug));
+    addBtn.disabled = thumbEls[index].btn.disabled = !!notice;
+    stockLabel.hidden = !notice;
+    stockLabel.textContent = notice;
+  });
+  const extras = inventory.filter(product => !product.builtIn);
+  extraList.replaceChildren(...extras.map(buildExtraFlavor));
+  extraSection.hidden = extras.length === 0;
+  renderCart();
+  updatePackUI(null);
+  updateLayoutCache();
+}
+
 /* ===================== Bootstrap ===================== */
 applyFlavourContrast(FLAVORS[1]);
 initWebGL();
@@ -5772,6 +5925,13 @@ applyStepContent(0, false);
 updatePackUI(null);
 startIntro();
 requestAnimationFrame(tick);
+void refreshStoreCatalog();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void refreshStoreCatalog();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) void refreshStoreCatalog();
+});
 
 // Preload ingredient bits for intro burst canvas
 FLAVORS.forEach((f, idx) => {

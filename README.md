@@ -44,6 +44,8 @@ Cada navegador recebe uma sessão de demonstração com pedidos e estoque própr
 
 O painel reutiliza a paleta, as fontes e os seis cards coloridos da vitrine. Na loja, a projeção 3D é alinhada ao centro de cada card enquanto a fileira é percorrida em telas menores.
 
+Em **Novo sabor**, cadastre o nome, a cor e o estoque inicial. Selecione **Em breve** para anunciar o lançamento na vitrine sem habilitar compras. Use **Gerenciar** para repor latas ou liberar o sabor. As novas edições aparecem como unidades na seção **Novos sabores**. Os seis sabores originais continuam no montador de packs.
+
 ## Três prelúdios
 
 | Prelúdio | O que aparece | Demo |
@@ -102,6 +104,7 @@ Abra o endereço indicado pelo Wrangler, normalmente [http://localhost:8787/](ht
 
 - Chromium com viewports emulados de 320 × 568 a 1920 × 1080, incluindo o breakpoint de 820 px e celular em paisagem. A verificação cobriu navegação entre Sabores, Fórmula, Loja e Pack, acesso ao carrinho, leitura durante a rolagem e movimento reduzido.
 - Compra por toque no Chromium com carrinho salvo da versão anterior, pack, reenvio após resposta perdida e avanço do pedido no painel. A API local também foi exercitada com compras concorrentes, estoque insuficiente, cancelamento e sessões isoladas.
+- Cadastro e reposição no painel, anúncio de sabor na vitrine, liberação para compra e devolução da lata ao cancelar o pedido. A migração foi verificada com pedidos e saldos gravados pelo Worker anterior.
 
 Para publicar uma cópia na sua conta, ajuste o nome do Worker em `wrangler.jsonc`, autentique-se e execute a publicação. [Guia do Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/get-started/).
 
