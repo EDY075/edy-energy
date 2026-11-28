@@ -5,7 +5,7 @@ const locale = 'pt-BR';
 const money = new Intl.NumberFormat(locale, { style: 'currency', currency: 'BRL' });
 const number = new Intl.NumberFormat(locale);
 const date = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' });
-const products = new Map(PRODUCTS.map(({ sku, name }) => [sku, name]));
+const products = new Map(PRODUCTS.map(product => [product.sku, product]));
 const orderStates = {
   paid: 'Pago',
   preparing: 'Em preparo',
@@ -67,13 +67,13 @@ function renderMetrics({ orders, inventory }) {
 
 function createStockRow(stock) {
   const item = stockTemplate.content.firstElementChild.cloneNode(true);
+  const product = products.get(stock.sku);
   item.dataset.sku = stock.sku;
+  item.style.setProperty('--flavor', product.color);
   item.querySelector('img').src = `./assets/can-${stock.sku}.webp`;
-  item.querySelector('[data-stock-name]').textContent = products.get(stock.sku);
+  item.querySelector('[data-stock-name]').textContent = product.name;
   item.querySelector('[data-stock-units]').textContent = number.format(stock.available);
   item.querySelector('[data-stock-initial]').textContent = ` / ${number.format(stock.initialStock)}`;
-  const fill = stock.initialStock > 0 ? Math.min(100, 100 * stock.available / stock.initialStock) : 0;
-  item.querySelector('.stock-bar span').style.width = `${fill}%`;
   return item;
 }
 
@@ -82,7 +82,7 @@ function createLineItem(line) {
   const detail = document.createElement('div');
   const label = document.createElement('strong');
   const price = document.createElement('span');
-  const labels = line.skus.map(sku => products.get(sku));
+  const labels = line.skus.map(sku => products.get(sku).name);
 
   if (line.kind === 'pack') {
     const composition = document.createElement('small');

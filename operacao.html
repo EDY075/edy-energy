@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#131713">
+  <meta name="theme-color" content="#f4f1ec">
   <meta name="description" content="Acompanhe os pedidos e o estoque da loja demonstrativa EDY ENERGY.">
   <title>Operação da loja | EDY ENERGY</title>
   <link rel="icon" href="./assets/logo-mark.webp" type="image/webp">
@@ -16,7 +16,7 @@
   <header class="site-header">
     <div class="shell topbar">
       <a class="brand" href="/#shop" aria-label="EDY Energy — Loja">
-        <img src="./assets/logo-light.webp" alt="EDY Energy" width="108" height="36">
+        <img src="./assets/logo-dark.webp" alt="EDY Energy" width="168" height="44">
       </a>
       <a class="back-link" href="/#shop"><span aria-hidden="true">←</span> Voltar à loja</a>
     </div>
@@ -26,7 +26,7 @@
     <section class="hero" aria-labelledby="titulo">
       <div class="hero-content">
         <p class="hero-tag">Modo demonstração</p>
-        <h1 id="titulo">Operação<br>da loja<span>.</span></h1>
+        <h1 id="titulo">Operação<br>da loja</h1>
         <p>Os pedidos da sua sessão aparecem aqui. Acompanhe o preparo, o envio e o estoque dos seis sabores.</p>
       </div>
       <div class="hero-product" aria-hidden="true">
@@ -60,10 +60,9 @@
         </div>
         <p class="panel-message" id="orders-loading" role="status">Carregando pedidos…</p>
         <div class="empty" id="orders-empty" hidden>
-          <span class="empty-icon" aria-hidden="true">↗</span>
           <h3>Nenhum pedido por aqui</h3>
           <p>Monte um pack na loja e conclua o pagamento simulado para acompanhar o pedido.</p>
-          <a class="button button-primary" href="/#shop">Montar um pack <span aria-hidden="true">→</span></a>
+          <a class="button button-primary" href="/#range">Montar um pack <span aria-hidden="true">→</span></a>
         </div>
         <div class="orders" id="orders"></div>
       </section>
@@ -104,14 +103,9 @@
 
   <template id="stock-template">
     <li class="stock">
-      <div class="stock-art"><img alt="" width="31" height="48" decoding="async"></div>
-      <div class="stock-info">
-        <strong data-stock-name></strong>
-        <div class="stock-bar" aria-hidden="true"><span></span></div>
-      </div>
-      <div class="stock-quantity">
-        <strong data-stock-units></strong><span data-stock-initial></span>
-      </div>
+      <strong class="stock-name" data-stock-name></strong>
+      <div class="stock-art"><img alt="" width="30" height="64" decoding="async"></div>
+      <div class="stock-quantity"><strong data-stock-units></strong><span data-stock-initial></span></div>
     </li>
   </template>
 </body>

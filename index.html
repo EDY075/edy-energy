@@ -1210,6 +1210,7 @@ body.intro-3d #gl {
 }
 
 .cards {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: calc(14 * var(--w));
@@ -1270,7 +1271,7 @@ body.intro-3d #gl {
   height: calc(256 * var(--w));
   left: 50%;
   top: calc(104 * var(--w));
-  transform: translateX(-50%) translateZ(30px);
+  transform: translateX(-50%);
   filter: drop-shadow(0 calc(10 * var(--w)) calc(12 * var(--w)) rgba(20, 14, 28, 0.24));
   pointer-events: none;
   transform-origin: center center;
@@ -1296,17 +1297,16 @@ body.intro-3d #gl {
   border: 2px solid #ffffff;
   display: grid;
   place-items: center;
-  transform: translateZ(40px);
   transition: transform 0.2s var(--ease);
   z-index: 3;
 }
 
 .card .add:hover {
-  transform: translateZ(40px) scale(1.1);
+  transform: scale(1.1);
 }
 
 .card .add:active {
-  transform: translateZ(40px) scale(0.94);
+  transform: scale(0.94);
 }
 
 .card .add svg {
@@ -2547,13 +2547,12 @@ import { PRODUCTS, UNIT_PRICE_CENTS, MAX_PACK, MAX_ORDER_UNITS, getLinePriceCent
 /* ===================== Constants & Data ===================== */
 const BH = 2.54; // Proporção esguia real de lata 473ml (raio 0.5, altura total 2.54)
 const UNIT_PRICE = UNIT_PRICE_CENTS / 100;
-const productNames = new Map(PRODUCTS.map(({ sku, name }) => [sku, name]));
+const products = new Map(PRODUCTS.map(product => [product.sku, product]));
 
 const FLAVORS = [
   {
     slug: 'manga',
     lines: ['MANGA', 'LOCO'],
-    color: '#13b0c4',
     lightBg: false,
     darkBg: false,
     kcal: '10 kcal',
@@ -2568,7 +2567,6 @@ const FLAVORS = [
   {
     slug: 'original',
     lines: ['ORIGINAL', 'NITRO'],
-    color: '#56c41d',
     lightBg: false,
     darkBg: false,
     kcal: '10 kcal',
@@ -2583,7 +2581,6 @@ const FLAVORS = [
   {
     slug: 'ultra',
     lines: ['ZERO', 'ULTRA'],
-    color: '#d5dde6',
     lightBg: true,
     darkBg: false,
     kcal: '10 kcal',
@@ -2598,7 +2595,6 @@ const FLAVORS = [
   {
     slug: 'rosa',
     lines: ['ULTRA', 'ROSA'],
-    color: '#e32b7c',
     lightBg: false,
     darkBg: true,
     kcal: '10 kcal',
@@ -2613,7 +2609,6 @@ const FLAVORS = [
   {
     slug: 'punch',
     lines: ['PACIFIC', 'PUNCH'],
-    color: '#df2c23',
     lightBg: false,
     darkBg: true,
     kcal: '10 kcal',
@@ -2628,7 +2623,6 @@ const FLAVORS = [
   {
     slug: 'violeta',
     lines: ['ULTRA', 'VIOLETA'],
-    color: '#7626d4',
     lightBg: false,
     darkBg: true,
     kcal: '10 kcal',
@@ -2640,7 +2634,7 @@ const FLAVORS = [
     ingredients: 'Água gaseificada, aromas de uva roxa e mirtilo, taurina (1000 mg), cafeína (150 mg), vitaminas B3, B5, B6 e B12. Zero açúcar.',
     code: '7 898712 473066'
   }
-].map(flavor => ({ ...flavor, name: productNames.get(flavor.slug) }));
+].map(flavor => ({ ...flavor, ...products.get(flavor.slug) }));
 
 const HERO_BITS = [
   { x: 0.12,  y: 0.20,  size: 126, rot: -16, bitIdx: 1 },
@@ -2987,6 +2981,7 @@ const cardTilts = FLAVORS.map(() => ({ x: 0, y: 0 }));
 const cardPokes = FLAVORS.map(() => null);
 let livePoke = null;
 let phoneShopCentred = false;
+let shopRailScroll = 0;
 
 const pack = [null, null, null, null, null, null];
 let packTouched = false;
@@ -3022,7 +3017,7 @@ const L = {
   inBarX: 720,
   inBarRelY: 450,
   inBarH: 398,
-  cards: FLAVORS.map(() => ({ x: 0, docY: 0, h: 256, cardLeft: 0, cardW: 200 }))
+  cards: FLAVORS.map(() => ({ x: 0, docY: 0, h: 256 }))
 };
 
 /* ===================== Theme Contrast for Light Flavours (Zero Ultra) ===================== */
@@ -3186,10 +3181,10 @@ const cardEls = FLAVORS.map((f, idx) => {
     } else {
       pk.animate(
         [
-          { transform: 'translateX(-50%) translateZ(30px) scale(1, 1)' },
-          { transform: 'translateX(-50%) translateZ(30px) scale(1.06, 0.93)', offset: 0.3 },
-          { transform: 'translateX(-50%) translateZ(30px) scale(0.97, 1.04)', offset: 0.6 },
-          { transform: 'translateX(-50%) translateZ(30px) scale(1, 1)' }
+          { transform: 'translateX(-50%) scale(1, 1)' },
+          { transform: 'translateX(-50%) scale(1.06, 0.93)', offset: 0.3 },
+          { transform: 'translateX(-50%) scale(0.97, 1.04)', offset: 0.6 },
+          { transform: 'translateX(-50%) scale(1, 1)' }
         ],
         { duration: 500, easing: 'ease-out' }
       );
@@ -3391,8 +3386,8 @@ function renderCart() {
 
   cartList.innerHTML = items.map(({ kind, skus }, index) => {
     const unit = kind === 'unit';
-    const title = unit ? `Lata ${productNames.get(skus[0])}` : `Pack EDY · ${skus.length} ${skus.length === 1 ? 'lata' : 'latas'}`;
-    const detail = unit ? '473 ml · Unidade' : skus.map(sku => productNames.get(sku)).join(' + ');
+    const title = unit ? `Lata ${products.get(skus[0]).name}` : `Pack EDY · ${skus.length} ${skus.length === 1 ? 'lata' : 'latas'}`;
+    const detail = unit ? '473 ml · Unidade' : skus.map(sku => products.get(sku).name).join(' + ');
     const price = formatBRL(getLinePriceCents(kind, skus.length) / 100);
     const locked = checkoutBusy || (pending && index < pending.lineCount);
     return `<li class="cart-item"><div><strong>${title}</strong><small>${detail}</small></div>
@@ -4561,29 +4556,34 @@ function updateLayoutCache() {
     L.inBarH = 398 * k;
   }
 
+  const rail = cardsEl.getBoundingClientRect();
+  shopRailScroll = cardsEl.scrollLeft;
   cardEls.forEach(({ card, pk }, i) => {
-    const r = pk.getBoundingClientRect();
-    const cr = card.getBoundingClientRect();
-    // Compensate if card is not yet .shown (translateY(28px))
-    const yAdjust = card.classList.contains('shown') ? 0 : -28;
-    L.cards[i].x = r.left + r.width / 2;
-    L.cards[i].docY = r.top + sy + yAdjust + r.height / 2;
-    L.cards[i].h = r.height;
-    L.cards[i].cardLeft = cr.left;
-    L.cards[i].cardW = cr.width;
+    const h = pk.offsetHeight;
+    L.cards[i].x = rail.left + card.offsetLeft + card.offsetWidth / 2;
+    L.cards[i].docY = rail.top + sy + card.offsetTop + pk.offsetTop + h / 2;
+    L.cards[i].h = h;
   });
 }
 
 cardsEl.addEventListener('scroll', () => {
-  const sy = window.scrollY;
-  cardEls.forEach(({ card, pk }, i) => {
-    const r = pk.getBoundingClientRect();
-    const yAdjust = card.classList.contains('shown') ? 0 : -28;
-    L.cards[i].x = r.left + r.width / 2;
-    L.cards[i].docY = r.top + sy + yAdjust + r.height / 2;
-    L.cards[i].h = r.height;
-  });
+  shopRailScroll = cardsEl.scrollLeft;
 }, { passive: true });
+
+function getShopCanAnchor(index, scrollY) {
+  const { x, docY, h } = L.cards[index];
+  const tilt = cardTilts[index];
+  const z = 30;
+  // Compensa a perspectiva do canvas para alinhar a lata ao centro do card.
+  const scale = 1 - z / camera.position.z;
+  const centerY = docY - scrollY - (Math.abs(tilt.x) + Math.abs(tilt.y) > 0.01 ? 8 : 0);
+  return {
+    x: vw / 2 + (x - shopRailScroll - vw / 2) * scale,
+    y: vh / 2 + (centerY - vh / 2) * scale,
+    h: h * 0.87,
+    z,
+  };
+}
 
 function getHeroMetrics(sy = window.scrollY) {
   const top = L.heroTop - sy;
@@ -5653,13 +5653,10 @@ function tick(now) {
         card.classList.toggle('gl-can', shopIn >= 0.85);
         const tilt = cardTilts[fIdx];
         const st = {
-          x: cm.x,
-          y: cyScreen - (Math.abs(tilt.x) + Math.abs(tilt.y) > 0.01 ? 8 : 0),
-          h: cm.h * 0.87,
+          ...getShopCanAnchor(fIdx, sy),
           rz: 0,
           ry: tilt.x * 18,
           rx: -tilt.y * 15,
-          z: 30,
           op: shopIn,
           sx: 1,
           sy: 1,
@@ -5722,17 +5719,13 @@ function tick(now) {
     };
 
     // Traveller C (Shop Card — computed from cached L.cards[activeFlavour])
-    const activeCm = L.cards[activeFlavour];
     const tilt = cardTilts[activeFlavour];
     const nearestTurn = Math.round(stateB.ry / 360) * 360;
     const stateC = {
-      x: activeCm.x,
-      y: (activeCm.docY - sy) - (Math.abs(tilt.x) + Math.abs(tilt.y) > 0.01 ? 8 : 0),
-      h: activeCm.h * 0.87,
+      ...getShopCanAnchor(activeFlavour, sy),
       rz: 0,
       ry: nearestTurn + tilt.x * 16,
       rx: -tilt.y * 14,
-      z: 30,
       op: 1,
       sx: 1,
       sy: 1,

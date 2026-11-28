@@ -42,6 +42,8 @@ A loja é demonstrativa. A vitrine mantém o carrinho no navegador e envia a sel
 
 Cada navegador recebe uma sessão de demonstração com pedidos e estoque próprios. A operação usa somente dados de exemplo. O checkout não coleta dados pessoais, credenciais de pagamento ou endereço de entrega.
 
+O painel reutiliza a paleta, as fontes e os seis cards coloridos da vitrine. Na loja, a projeção 3D é alinhada ao centro de cada card enquanto a fileira é percorrida em telas menores.
+
 ## Três prelúdios
 
 | Prelúdio | O que aparece | Demo |
