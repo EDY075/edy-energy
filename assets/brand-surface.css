@@ -1,0 +1,6 @@
+:root {
+  --edy-surface-base: #ebe3d4;
+  --edy-surface-grain: repeating-linear-gradient(126deg, #24241709 0 1px, transparent 1px 10px);
+  --edy-surface-green: radial-gradient(ellipse at 94% 3%, #9dca6452, transparent 48%);
+  --edy-surface-warm: radial-gradient(ellipse at 3% 83%, #d1ac6f44, transparent 43%);
+}
