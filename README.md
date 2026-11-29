@@ -6,7 +6,7 @@
 
 Experiência web 3D para uma marca conceito de energético. Explore seis sabores em um carrossel interativo, acompanhe a lata entre as seções e monte um pack com as suas escolhas.
 
-[**Abrir a demonstração**](https://edy-energy.edy-scanurl-family-worker.workers.dev/) · [Ver os três prelúdios](#três-prelúdios) · [Executar localmente](#executar-localmente)
+[**Abrir a loja**](https://edy-energy.edy-scanurl-family-worker.workers.dev/) · [Abrir painel de operação](https://edy-energy.edy-scanurl-family-worker.workers.dev/operacao) · [Ver os três prelúdios](#três-prelúdios) · [Executar localmente](#executar-localmente)
 
 ## Apresentação em vídeo
 
