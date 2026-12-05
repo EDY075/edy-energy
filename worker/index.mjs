@@ -1,8 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
 import { getLinePriceCents, MAX_CART_LINES, MAX_ORDER_UNITS, MAX_PACK, PRODUCTS } from '../assets/store-catalog.mjs';
+import { hash, matchesHash, randomSecret, readSession, requestClient, sessionCookie, SESSION_MAX_AGE, UUID } from './demo-security.mjs';
 
-const SESSION_HEADER = 'X-EDY-Demo-Session';
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export { DemoBudget } from './demo-security.mjs';
+
+const SESSION_PATH = '/api/store/session';
+const MIGRATION_RETRY_MS = 120_000;
 const ORDER_PATH = /^\/api\/store\/orders\/(EDY-\d{4})$/;
 const SKU = /^(?:[a-z]+|extra-[1-9]\d?)$/;
 const PRODUCT_PATH = /^\/api\/store\/products\/([^/]+)$/;
@@ -33,6 +36,17 @@ function json(body, status = 200, headers = {}) {
 
 function error(status, message) {
   return { status, body: { error: message } };
+}
+
+function sessionRequired() {
+  return error(401, 'Inicie uma sessão de demonstração.');
+}
+
+function rateLimited(retryAfter) {
+  return {
+    ...error(429, 'Muitas solicitações. Aguarde antes de tentar novamente.'),
+    headers: { 'Retry-After': String(retryAfter) }
+  };
 }
 
 function getProducts(kv) {
@@ -134,14 +148,87 @@ function parseOrder(body) {
 }
 
 export class DemoStore extends DurableObject {
-  snapshot() {
+  async startSession(nonce = null) {
+    const { storage } = this.ctx;
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const now = Date.now();
+      const previous = storage.kv.get('session');
+      if (previous) {
+        const recovery = previous.recovery;
+        if (!nonce || !recovery || recovery.until <= now || !matchesHash(recovery.nonceHash, await hash(nonce))) {
+          return null;
+        }
+        return { token: await hash(`${nonce}.${recovery.seed}`), expiresAt: previous.expiresAt };
+      }
+
+      // A legacy credential can claim only an existing store, once.
+      if (nonce && storage.kv.get('sequence') === undefined && storage.kv.get('catalog') === undefined) {
+        return null;
+      }
+
+      const seed = randomSecret();
+      const token = nonce ? await hash(`${nonce}.${seed}`) : seed;
+      const expiresAt = now + SESSION_MAX_AGE * 1000;
+      const session = { tokenHash: await hash(token), expiresAt, generation: crypto.randomUUID() };
+      if (nonce) {
+        session.recovery = { seed, nonceHash: await hash(nonce), until: now + MIGRATION_RETRY_MS };
+      }
+      await storage.setAlarm(expiresAt);
+      storage.kv.put('session', session);
+      return { token, expiresAt };
+    });
+  }
+
+  async alarm() {
+    const { storage } = this.ctx;
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const session = storage.kv.get('session');
+      if (session?.expiresAt > Date.now()) {
+        await storage.setAlarm(session.expiresAt);
+      } else {
+        await storage.deleteAll();
+      }
+    });
+  }
+
+  #authorized(tokenHash) {
+    const session = this.ctx.storage.kv.get('session');
+    return session?.expiresAt > Date.now() && matchesHash(session.tokenHash, tokenHash);
+  }
+
+  async hasSession(token) {
+    return this.#authorized(await hash(token));
+  }
+
+  async execute(token, operation, input, client, generation) {
+    const tokenHash = await hash(token);
+    if (!this.#authorized(tokenHash)) return sessionRequired();
+    if (operation === 'snapshot') return { status: 200, body: this.#snapshot() };
+    if (operation !== 'createOrder' && (!generation || generation !== this.ctx.storage.kv.get('session').generation)) {
+      return error(409, 'A sessão do painel mudou. Atualize pedidos e estoque antes de repetir a ação.');
+    }
+
+    const retryAfter = await this.env.DEMO_BUDGET.getByName('store').take('write', client);
+    if (retryAfter) return rateLimited(retryAfter);
+    if (!this.#authorized(tokenHash)) return sessionRequired();
+
+    switch (operation) {
+      case 'createOrder': return this.#createOrder(input);
+      case 'createProduct': return this.#createProduct(input);
+      case 'updateProduct': return this.#updateProduct(input.sku, input.changes);
+      case 'updateOrder': return this.#updateOrder(input.id, input.status);
+      default: throw new Error('Operação interna desconhecida.');
+    }
+  }
+
+  #snapshot() {
     const { kv } = this.ctx.storage;
     const available = getInventory(kv);
     const orders = Array.from(kv.list({ prefix: 'order:', reverse: true }), ([, order]) => order);
     const inventory = Object.values(getProducts(kv)).map(product => ({
       ...product, available: available[product.sku]
     }));
-    return { orders, inventory };
+    return { orders, inventory, generation: kv.get('session').generation };
   }
 
   #mutateCatalog(requestKey, signature, mutate) {
@@ -165,7 +252,7 @@ export class DemoStore extends DurableObject {
     });
   }
 
-  createProduct({ name, color, quantity, productStatus, requestKey }) {
+  #createProduct({ name, color, quantity, productStatus, requestKey }) {
     const signature = JSON.stringify(['create', name, color, quantity, productStatus]);
     return this.#mutateCatalog(requestKey, signature, kv => {
       const products = Object.values(getProducts(kv));
@@ -183,7 +270,7 @@ export class DemoStore extends DurableObject {
     });
   }
 
-  updateProduct(sku, { quantity, productStatus, requestKey }) {
+  #updateProduct(sku, { quantity, productStatus, requestKey }) {
     const signature = JSON.stringify(['update', sku, quantity, productStatus]);
     return this.#mutateCatalog(requestKey, signature, kv => {
       const products = getProducts(kv);
@@ -201,7 +288,7 @@ export class DemoStore extends DurableObject {
     });
   }
 
-  createOrder({ idempotencyKey, lines, unitCount }) {
+  #createOrder({ idempotencyKey, lines, unitCount }) {
     const storage = this.ctx.storage;
     const { kv } = storage;
     return storage.transactionSync(() => {
@@ -257,7 +344,7 @@ export class DemoStore extends DurableObject {
     });
   }
 
-  updateOrder(id, status) {
+  #updateOrder(id, status) {
     const storage = this.ctx.storage;
     const { kv } = storage;
     return storage.transactionSync(() => {
@@ -281,6 +368,38 @@ export class DemoStore extends DurableObject {
   }
 }
 
+async function startSession(request, env, existing) {
+  const payload = await readJson(request);
+  if (payload.status) return json(payload.body, payload.status);
+  if (existing && await existing.store.hasSession(existing.token)) return json({});
+
+  const { legacy, nonce } = payload.body ?? {};
+  const migrating = legacy !== undefined || nonce !== undefined;
+  if (migrating && (typeof legacy !== 'string' || !UUID.test(legacy) ||
+    typeof nonce !== 'string' || !UUID.test(nonce))) {
+    return json({ error: 'Identificador de migração inválido.' }, 400);
+  }
+
+  const client = await requestClient(request);
+  const retryAfter = await env.DEMO_BUDGET.getByName('store').take('start', client);
+  if (retryAfter) {
+    const result = rateLimited(retryAfter);
+    return json(result.body, result.status, result.headers);
+  }
+
+  if (migrating) {
+    const legacyId = env.DEMO_STORE.idFromName(legacy.toLowerCase());
+    const migrated = await env.DEMO_STORE.get(legacyId).startSession(nonce.toLowerCase());
+    if (migrated) {
+      return json({}, 200, { 'Set-Cookie': sessionCookie(legacyId, migrated.token, migrated.expiresAt) });
+    }
+  }
+
+  const id = env.DEMO_STORE.newUniqueId();
+  const session = await env.DEMO_STORE.get(id).startSession();
+  return json({}, 200, { 'Set-Cookie': sessionCookie(id, session.token, session.expiresAt) });
+}
+
 export default {
   async fetch(request, env) {
     const { origin, pathname } = new URL(request.url);
@@ -288,31 +407,38 @@ export default {
 
     const orderId = pathname.match(ORDER_PATH)?.[1];
     const productSku = pathname.match(PRODUCT_PATH)?.[1];
-    const routes = { '/api/store': 'GET', '/api/store/orders': 'POST', '/api/store/products': 'POST' };
+    const routes = { '/api/store': 'GET', [SESSION_PATH]: 'POST', '/api/store/orders': 'POST', '/api/store/products': 'POST' };
     const method = orderId || productSku ? 'PATCH' : routes[pathname];
     if (!method) return json({ error: 'Rota não encontrada.' }, 404);
     if (request.method !== method) return json({ error: 'Método não permitido.' }, 405, { Allow: method });
 
-    const session = request.headers.get(SESSION_HEADER);
-    if (!session || !UUID.test(session)) return json({ error: 'Sessão de demonstração inválida.' }, 400);
-
-    const requestOrigin = request.headers.get('Origin');
-    if (method !== 'GET' && requestOrigin !== null && requestOrigin !== origin) {
+    if (method !== 'GET' && request.headers.get('Origin') !== origin) {
       return json({ error: 'Origem da solicitação inválida.' }, 403);
     }
 
     try {
-      const store = env.DEMO_STORE.getByName(session.toLowerCase());
-      if (method === 'GET') return json(await store.snapshot());
+      const session = readSession(request, env.DEMO_STORE);
+      if (pathname === SESSION_PATH) return await startSession(request, env, session);
+      if (!session) {
+        const result = sessionRequired();
+        return json(result.body, result.status);
+      }
+
+      const run = async (operation, input, generation) => {
+        const client = method === 'GET' ? null : await requestClient(request);
+        const result = await session.store.execute(session.token, operation, input, client, generation);
+        return json(result.body, result.status, result.headers);
+      };
+      if (method === 'GET') return await run('snapshot');
 
       const payload = await readJson(request);
       if (payload.status) return json(payload.body, payload.status);
+      const generation = payload.body?.generation;
 
       if (pathname === '/api/store/orders') {
         const checkout = parseOrder(payload.body);
         if (checkout.status) return json(checkout.body, checkout.status);
-        const result = await store.createOrder(checkout);
-        return json(result.body, result.status);
+        return await run('createOrder', checkout);
       }
 
       if (pathname === '/api/store/products') {
@@ -320,8 +446,7 @@ export default {
         if (product.status) return json(product.body, product.status);
         const requestKey = catalogRequestKey(payload.body);
         if (requestKey.status) return json(requestKey.body, requestKey.status);
-        const result = await store.createProduct({ ...product, ...requestKey });
-        return json(result.body, result.status);
+        return await run('createProduct', { ...product, ...requestKey }, generation);
       }
 
       if (productSku) {
@@ -330,16 +455,14 @@ export default {
         if (product.status) return json(product.body, product.status);
         const requestKey = catalogRequestKey(payload.body);
         if (requestKey.status) return json(requestKey.body, requestKey.status);
-        const result = await store.updateProduct(productSku, { ...product, ...requestKey });
-        return json(result.body, result.status);
+        return await run('updateProduct', { sku: productSku, changes: { ...product, ...requestKey } }, generation);
       }
 
       const status = payload.body?.status;
       if (typeof status !== 'string' || !Object.hasOwn(TRANSITIONS, status)) {
         return json({ error: 'Status de pedido inválido.' }, 400);
       }
-      const result = await store.updateOrder(orderId, status);
-      return json(result.body, result.status);
+      return await run('updateOrder', { id: orderId, status }, generation);
     } catch {
       return json({ error: 'A loja está indisponível. Tente de novo em instantes.' }, 503);
     }

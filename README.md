@@ -42,6 +42,10 @@ A loja é demonstrativa. A vitrine mantém o carrinho no navegador e envia a sel
 
 Cada navegador recebe uma sessão de demonstração com pedidos e estoque próprios. A operação usa somente dados de exemplo. O checkout não coleta dados pessoais, credenciais de pagamento ou endereço de entrega.
 
+A sessão dura 24 horas. O Worker emite um cookie `HttpOnly`, `Secure` e `SameSite=Strict` e agenda a limpeza dos pedidos e do estoque ao expirar. Ao retornar com uma sessão da versão anterior, o navegador pode migrar os dados existentes uma vez. A limpeza automática abrange sessões emitidas ou migradas pelo Worker atualizado.
+
+Em cada janela de um minuto, a API aceita até 5 novas sessões e 30 solicitações de gravação por IP, com cotas globais de 30 sessões e 120 solicitações de gravação. Ao atingir um limite, a API responde com HTTP 429 e informa o tempo de espera em `Retry-After`.
+
 O painel reutiliza a paleta, as fontes e os seis cards coloridos da vitrine. Na loja, a projeção 3D é alinhada ao centro de cada card enquanto a fileira é percorrida em telas menores.
 
 Em **Novo sabor**, cadastre o nome, a cor e o estoque inicial. Selecione **Em breve** para anunciar o lançamento na vitrine sem habilitar compras. Use **Gerenciar** para repor latas ou liberar o sabor. As novas edições aparecem como unidades na seção **Novos sabores**. Os seis sabores originais continuam no montador de packs.
@@ -101,6 +105,8 @@ npx wrangler@4.166.0 dev --local
 Abra o endereço indicado pelo Wrangler, normalmente [http://localhost:8787/](http://localhost:8787/). Uma rota inexistente abre a página 404 customizada, que também inclui uma simulação visual do estado 503.
 
 ### Verificação da demonstração
+
+Para verificar os controles de sessão e gravação, inicie o Wrangler local em um diretório de estado vazio e execute `node tests/security-local.mjs http://127.0.0.1:8787` em outro terminal.
 
 - Chromium com viewports emulados de 320 × 568 a 1920 × 1080, incluindo o breakpoint de 820 px e celular em paisagem. A verificação cobriu navegação entre Sabores, Fórmula, Loja e Pack, acesso ao carrinho, leitura durante a rolagem e movimento reduzido.
 - Compra por toque no Chromium com carrinho salvo da versão anterior, pack, reenvio após resposta perdida e avanço do pedido no painel. A API local também foi exercitada com compras concorrentes, estoque insuficiente, cancelamento e sessões isoladas.

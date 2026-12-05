@@ -52,6 +52,7 @@ let currentSnapshot;
 let busy = false;
 let savingProduct = false;
 let dialogFocusSku = '';
+let dialogGeneration;
 let pendingProductRequest;
 
 function setBusy(active) {
@@ -244,7 +245,7 @@ async function changeStatus(id, state, trigger) {
   setBusy(true);
   feedback.hidden = true;
   try {
-    await updateOrderStatus(id, state);
+    await updateOrderStatus(id, state, currentSnapshot.generation);
     announcement.textContent = `Pedido #${id} atualizado para ${orderStates[state].toLowerCase()}.`;
     await loadStore();
   } catch (error) {
@@ -272,6 +273,7 @@ function setProductSaving(active) {
 function openProductDialog(product) {
   if (busy || !currentSnapshot) return;
   const editing = Boolean(product);
+  dialogGeneration = currentSnapshot.generation;
   dialogFocusSku = product?.sku ?? '';
   productForm.reset();
   productSku.value = dialogFocusSku;
@@ -304,11 +306,11 @@ async function saveProduct(event) {
   let saved;
   try {
     const payload = sku ? { ...(quantity ? { quantity } : {}), status } : { name, color, quantity, status };
-    const signature = JSON.stringify([sku, payload]);
+    const signature = JSON.stringify([dialogGeneration, sku, payload]);
     if (pendingProductRequest?.signature !== signature) {
       pendingProductRequest = { signature, key: crypto.randomUUID() };
     }
-    const request = { ...payload, idempotencyKey: pendingProductRequest.key };
+    const request = { ...payload, generation: dialogGeneration, idempotencyKey: pendingProductRequest.key };
     const { product } = sku ? await updateProduct(sku, request) : await createProduct(request);
     if (!product?.sku) throw new Error('Não foi possível confirmar as alterações. Tente novamente.');
     pendingProductRequest = undefined;
