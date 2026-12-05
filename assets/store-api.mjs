@@ -25,7 +25,7 @@ async function getDemoSession() {
     : readOrCreateSession();
 }
 
-export class StoreRequestError extends Error {
+class StoreRequestError extends Error {
   constructor(message, status) {
     super(message);
     this.definitive = status >= 400 && status < 500 && status !== 408 && status !== 429;

@@ -23,7 +23,7 @@ function normalizeItem(item) {
   return { kind, skus };
 }
 
-export function parseCart(raw) {
+function parseCart(raw) {
   if (!raw) return { items: [], pending: null };
   let saved;
   try { saved = JSON.parse(raw); } catch { return { items: [], pending: null }; }
