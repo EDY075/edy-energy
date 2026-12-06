@@ -2,11 +2,27 @@
   <img src="assets/og-banner.jpg" alt="EDY ENERGY — identidade visual da experiência web" width="100%">
 </p>
 
+<p align="center">
+  <a href="https://edy-energy.edy-scanurl-family-worker.workers.dev/"><img alt="Demo Cloudflare" src="https://img.shields.io/badge/Demo-Cloudflare%20Workers-f38020?style=flat-square&logo=cloudflare&logoColor=white"></a>
+  <a href="https://edy-appsec-workbench.edy-scanurl-family-worker.workers.dev/?tab=fleet"><img alt="Status Ao Vivo EDY Energy" src="https://edy-appsec-fleet.edy-scanurl-family-worker.workers.dev/badge/site.svg?id=edy-energy"></a>
+  <img alt="Three.js 0.160" src="https://img.shields.io/badge/Three.js-0.160-000000?style=flat-square&logo=threedotjs&logoColor=white">
+  <img alt="Durable Objects SQLite" src="https://img.shields.io/badge/Durable%20Objects-SQLite-0F80CC?style=flat-square&logo=sqlite&logoColor=white">
+  <a href="LICENSE"><img alt="Licença MIT" src="https://img.shields.io/badge/License-MIT-1e4d3b?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="https://edy-energy.edy-scanurl-family-worker.workers.dev/"><strong>Abrir a loja →</strong></a> ·
+  <a href="https://edy-energy.edy-scanurl-family-worker.workers.dev/operacao">Painel de operação</a> ·
+  <a href="#arquitetura-e-fluxo">Arquitetura</a> ·
+  <a href="#três-prelúdios">Três prelúdios</a> ·
+  <a href="docs/README.md">Documentação</a>
+</p>
+
+---
+
 # EDY ENERGY
 
 Experiência web 3D para uma marca conceito de energético. Explore seis sabores em um carrossel interativo, acompanhe a lata entre as seções e monte um pack com as suas escolhas.
-
-[**Abrir a loja**](https://edy-energy.edy-scanurl-family-worker.workers.dev/) · [Abrir painel de operação](https://edy-energy.edy-scanurl-family-worker.workers.dev/operacao) · [Ver os três prelúdios](#três-prelúdios) · [Executar localmente](#executar-localmente)
 
 ## Apresentação em vídeo
 
@@ -76,15 +92,25 @@ Na prévia local, use `?intro=a`, `?intro=b` ou `?intro=c` para selecionar a abe
 - **Interações de compra.** A seleção do pack reorganiza as latas e a adição de itens usa uma animação em direção ao carrinho.
 - **Áudio e movimento.** Efeitos sonoros sintetizados no navegador, controle de som e tratamento para `prefers-reduced-motion`.
 
-## Tecnologias e arquitetura
+## Arquitetura e fluxo
+
+```mermaid
+flowchart LR
+  USR["Visitante (Navegador WebGL)"] --> UI["Vitrine 3D (index.html · Three.js + Canvas 2D)"]
+  UI -- "Pack & Checkout Simulado (/api/*)" --> WRK["Cloudflare Worker (worker/index.mjs)"]
+  OP["Painel de Loja (operacao.html)"] -- "Estoque & Pedidos (/api/*)" --> WRK
+  WRK --> DO[("Durable Object DemoStore · SQLite")]
+```
 
 | Tecnologia | Papel no projeto |
 | --- | --- |
 | **HTML, CSS e JavaScript** | Estrutura, layout responsivo, navegação, animações e lógica do carrinho. |
 | **Three.js 0.160.0 e WebGL** | Cena compartilhada para as latas 3D e sua iluminação. |
 | **Canvas 2D e Web Audio API** | Efeitos gráficos da abertura e sons de interação. |
-| **WebP, Archivo Black e Inter** | Rótulos e imagens das latas, títulos e texto da interface. As duas fontes são servidas localmente. |
-| **Cloudflare Workers e Durable Objects SQLite** | Hospedagem, API e pedidos por sessão. O registro do pedido, a baixa de estoque e a chave de reenvio são gravados juntos. |
+| **WebP, Archivo Black e Inter** | Rótulos e imagens das latas, títulos e texto da interface servido localmente. |
+| **Cloudflare Workers e Durable Objects SQLite** | Hospedagem (`6/6` security headers), API e estado transacional por sessão. |
+
+Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 A vitrine e o painel funcionam sem etapa de build do frontend. A prévia local precisa do Wrangler para a API e de acesso à internet para carregar o Three.js pelo jsDelivr.
 
@@ -117,18 +143,27 @@ npx wrangler deploy
 
 ```text
 edy-energy/
-├── index.html                  # vitrine, motion e cena 3D
-├── operacao.html               # painel de pedidos e estoque
-├── 404.html                    # página 404 temática com modo visual 503
-├── manifest.json               # nome, ícone e cores do app
-├── worker/index.mjs            # API, estado por sessão e atualização de estoque
-├── wrangler.jsonc              # Worker, Durable Object e arquivos estáticos
-├── .assetsignore               # exclusões da publicação estática
-├── prompts-latas-edy-energy.md # referências de direção de arte para os rótulos
-└── assets/                     # marca, banner, rótulos, latas e partículas
+├── index.html          # vitrine, motion e cena 3D
+├── operacao.html       # painel de pedidos e estoque
+├── 404.html            # página 404 temática com modo visual 503
+├── manifest.json       # nome, ícone e cores do app
+├── _headers            # 6/6 security headers na borda Cloudflare
+├── worker/index.mjs    # API e Durable Object DemoStore
+├── wrangler.jsonc      # Worker, bindings e arquivos estáticos
+├── assets/             # marca, banner, rótulos, latas e partículas
+└── docs/               # arquitetura e direção de arte dos rótulos
 ```
 
-As variantes e as referências a texturas ficam no catálogo `FLAVORS` de [index.html](index.html). As artes aplicadas estão em [assets/](assets/) como `label-*.webp`; as propostas visuais estão na [documentação dos rótulos](prompts-latas-edy-energy.md).
+As variantes e as referências a texturas ficam no catálogo `FLAVORS` de [index.html](index.html). As artes aplicadas estão em [assets/](assets/) como `label-*.webp`.
+
+## Documentação organizada
+
+| Documento | Conteúdo |
+| --- | --- |
+| [docs/README.md](docs/README.md) | Índice central da documentação |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Arquitetura Three.js + Worker + Durable Object |
+| [docs/prompts-latas-edy-energy.md](docs/prompts-latas-edy-energy.md) | Referências e prompts visuais dos rótulos |
+| [LICENSE](LICENSE) | Licença MIT |
 
 ## Créditos
 

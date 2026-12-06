@@ -3,5 +3,5 @@
 .wrangler
 .assetsignore
 wrangler.jsonc
-prompts-latas-edy-energy.md
+docs/
 /worker/
