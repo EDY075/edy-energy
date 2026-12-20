@@ -1,28 +1,39 @@
 const SESSION_KEY = 'edy_demo_session';
-const SESSION_HEADER = 'X-EDY-Demo-Session';
+const MIGRATION_KEY = 'edy_demo_session_upgrade';
+const STORAGE_TYPES = ['localStorage', 'sessionStorage'];
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const STORE_UNAVAILABLE = 'A loja está temporariamente indisponível. Tente novamente.';
 
-function readOrCreateSession() {
-  for (const name of ['localStorage', 'sessionStorage']) {
+let sessionGeneration = 0;
+let sessionRenewal;
+
+function readLegacyMigration() {
+  for (const name of STORAGE_TYPES) {
     try {
       const storage = window[name];
-      const saved = storage.getItem(SESSION_KEY);
-      if (UUID_V4.test(saved)) return saved;
+      const legacy = storage.getItem(SESSION_KEY)?.toLowerCase();
+      if (!legacy || !UUID_V4.test(legacy)) continue;
 
-      const session = crypto.randomUUID();
-      storage.setItem(SESSION_KEY, session);
-      return session;
+      const [savedLegacy, savedNonce] = storage.getItem(MIGRATION_KEY)?.split('.') ?? [];
+      const nonce = savedLegacy === legacy && UUID_V4.test(savedNonce) ? savedNonce : crypto.randomUUID();
+      if (nonce !== savedNonce) storage.setItem(MIGRATION_KEY, `${legacy}.${nonce}`);
+      return { legacy, nonce };
     } catch {
-      // Tenta o armazenamento da aba quando o persistente está bloqueado.
+      // A sessão nova funciona com cookies, mesmo sem acesso ao armazenamento.
     }
   }
-  throw new Error('Permita o armazenamento do site para usar a loja demonstrativa.');
+  return {};
 }
 
-async function getDemoSession() {
-  return navigator.locks
-    ? navigator.locks.request(SESSION_KEY, readOrCreateSession)
-    : readOrCreateSession();
+function clearLegacyMigration() {
+  for (const name of STORAGE_TYPES) {
+    try {
+      window[name].removeItem(SESSION_KEY);
+      window[name].removeItem(MIGRATION_KEY);
+    } catch {
+      // O navegador pode restringir o acesso ao armazenamento.
+    }
+  }
 }
 
 class StoreRequestError extends Error {
@@ -32,33 +43,57 @@ class StoreRequestError extends Error {
   }
 }
 
-async function requestStore(path = '', { method = 'GET', body } = {}) {
-  const session = await getDemoSession().catch(error => {
-    throw new StoreRequestError(error.message, 400);
-  });
-  const headers = { Accept: 'application/json', [SESSION_HEADER]: session };
-  if (body) headers['Content-Type'] = 'application/json';
+async function sendStoreRequest(path, { method = 'GET', body } = {}) {
+  const headers = { Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
 
-  let response;
   try {
-    response = await fetch(`/api/store${path}`, {
+    return await fetch(`/api/store${path}`, {
       method,
       headers,
-      body: body && JSON.stringify(body),
+      credentials: 'same-origin',
+      body,
       signal: AbortSignal.timeout(12000),
     });
   } catch {
-    throw new StoreRequestError('A loja está temporariamente indisponível. Tente novamente.');
+    throw new StoreRequestError(STORE_UNAVAILABLE);
   }
+}
 
+async function readStoreResponse(response) {
   const data = await response.json().catch(() => null);
   if (!response.ok || !data) {
-    throw new StoreRequestError(
-      data?.error || 'A loja está temporariamente indisponível. Tente novamente.',
-      data ? response.status : undefined,
-    );
+    throw new StoreRequestError(data?.error || STORE_UNAVAILABLE, data ? response.status : undefined);
   }
   return data;
+}
+
+async function renewDemoSession() {
+  const response = await sendStoreRequest('/session', { method: 'POST', body: JSON.stringify(readLegacyMigration()) });
+  await readStoreResponse(response);
+  clearLegacyMigration();
+  sessionGeneration += 1;
+}
+
+function ensureDemoSession() {
+  if (!sessionRenewal) {
+    const renewal = navigator.locks
+      ? navigator.locks.request(SESSION_KEY, renewDemoSession)
+      : renewDemoSession();
+    sessionRenewal = renewal.finally(() => { sessionRenewal = undefined; });
+  }
+  return sessionRenewal;
+}
+
+async function requestStore(path = '', { method, body } = {}) {
+  const options = { method, body: JSON.stringify(body) };
+  const generation = sessionGeneration;
+  let response = await sendStoreRequest(path, options);
+  if (response.status === 401) {
+    if (generation === sessionGeneration) await ensureDemoSession();
+    response = await sendStoreRequest(path, options);
+  }
+  return readStoreResponse(response);
 }
 
 export function getStore() {
@@ -74,8 +109,8 @@ export async function createOrder(items, idempotencyKey) {
   return result;
 }
 
-export function updateOrderStatus(id, status) {
-  return requestStore(`/orders/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status } });
+export function updateOrderStatus(id, status, generation) {
+  return requestStore(`/orders/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status, generation } });
 }
 
 export function createProduct(product) {

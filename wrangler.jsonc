@@ -10,7 +10,13 @@
     "run_worker_first": ["/api/*"]
   },
   "durable_objects": {
-    "bindings": [{ "name": "DEMO_STORE", "class_name": "DemoStore" }]
+    "bindings": [
+      { "name": "DEMO_STORE", "class_name": "DemoStore" },
+      { "name": "DEMO_BUDGET", "class_name": "DemoBudget" }
+    ]
   },
-  "migrations": [{ "tag": "store-v1", "new_sqlite_classes": ["DemoStore"] }]
+  "migrations": [
+    { "tag": "store-v1", "new_sqlite_classes": ["DemoStore"] },
+    { "tag": "store-v2", "new_sqlite_classes": ["DemoBudget"] }
+  ]
 }
