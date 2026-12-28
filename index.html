@@ -2574,6 +2574,7 @@ body.intro-3d #gl {
         <li><a href="#shop">Loja Oficial (Unidades)</a></li>
         <li><a href="#range">Montador de Pack (Poupe R$ 12)</a></li>
         <li><a href="./operacao.html">Painel de pedidos e estoque</a></li>
+        <li><a href="./privacidade.html">Cookies e dados locais</a></li>
         <li><a href="./404.html">Página 404 / Status de Falha ⚡</a></li>
       </ul>
       <button type="button" class="ft-top-btn" id="backToTop">Voltar ao topo ↑</button>
@@ -3038,8 +3039,12 @@ let shopRailScroll = 0;
 const pack = [null, null, null, null, null, null];
 let packTouched = false;
 let packAutoFilled = false;
-const cart = createCart(renderCart);
+const cart = createCart(() => {
+  if (!removing && cartStatus.dataset.action === 'remove') cartStatus.textContent = '';
+  renderCart();
+});
 let checkoutBusy = false;
+let removing = false;
 let buyLocked = false;
 
 try {
@@ -3438,8 +3443,8 @@ function renderCart() {
   const overLimit = totalUnits > MAX_ORDER_UNITS && !pending;
   badgeEl.textContent = String(items.length);
   badgeEl.classList.toggle('show', items.length > 0);
-  cartCheckout.disabled = !items.length || checkoutBusy || overLimit;
-  cartClear.disabled = !items.length || !!pending || checkoutBusy;
+  cartCheckout.disabled = !items.length || removing || checkoutBusy || overLimit;
+  cartClear.disabled = !items.length || !!pending || removing || checkoutBusy;
   cartCheckout.textContent = checkoutBusy ? 'Confirmando…' : pending ? 'Tentar pagamento novamente' : 'Simular pagamento';
   cartLimit.textContent = overLimit ? `Cada pedido aceita até ${MAX_ORDER_UNITS} latas. Remova itens para continuar.` : '';
   if (pending && pending.lineCount < items.length) {
@@ -3464,7 +3469,7 @@ function renderCart() {
     remove.dataset.remove = String(index);
     remove.setAttribute('aria-label', `Remover ${title.textContent}`);
     remove.textContent = '×';
-    remove.disabled = checkoutBusy || !!(pending && index < pending.lineCount);
+    remove.disabled = removing || checkoutBusy || !!(pending && index < pending.lineCount);
     const actions = document.createElement('div');
     actions.className = 'cart-item-actions';
     actions.append(price, remove);
@@ -3506,30 +3511,54 @@ cartClose.addEventListener('click', closeCart);
 cartPop.addEventListener('keydown', event => {
   if (event.key === 'Escape') closeCart();
 });
-cartClear.addEventListener('click', async () => {
-  playClickSfx(320);
-  await cart.update(state => {
-    if (!state.pending) state.items = [];
-  });
-  cartStatus.textContent = '';
-  basketBtn.focus();
-});
-cartList.addEventListener('click', async event => {
-  const remove = event.target.closest('button[data-remove]');
-  if (!remove || checkoutBusy) return;
-  const index = Number(remove.dataset.remove);
-  const selected = cart.state.items[index];
-  await cart.update(state => {
-    if (index >= (state.pending?.lineCount ?? 0) &&
-        JSON.stringify(state.items[index]) === JSON.stringify(selected)) state.items.splice(index, 1);
-  });
-  cartStatus.textContent = '';
-  (cartList.querySelector(`button[data-remove="${index}"]:enabled`) ||
-    cartList.querySelector('button:enabled') || cartClose).focus();
+async function removeCartItems(index = null) {
+  const { items, pending } = cart.state;
+  const clear = index === null;
+  if (checkoutBusy || removing || !items.length) return;
+  if (clear ? pending : !items[index] || index < (pending?.lineCount ?? 0)) return;
+
+  const question = clear
+    ? 'Remover todos os produtos do carrinho?'
+    : 'Remover ' + items[index].skus.map(productName).join(' + ') + ' do carrinho?';
+  const snapshot = JSON.stringify(items);
+  if (!window.confirm(question)) return;
+
+  removing = true;
+  renderCart();
+  cartStatus.dataset.action = 'remove';
+  cartStatus.textContent = 'Atualizando o carrinho…';
+  try {
+    const removed = await cart.update(state => {
+      if (JSON.stringify(state.items) !== snapshot) return false;
+      if (clear ? state.pending : index < (state.pending?.lineCount ?? 0)) return false;
+      if (clear) state.items = [];
+      else state.items.splice(index, 1);
+      return true;
+    }, { strictWrite: true });
+    cartStatus.textContent = removed
+      ? (clear ? 'Carrinho limpo.' : 'Item removido.')
+      : 'O carrinho mudou. Confira os produtos antes de remover.';
+  } catch {
+    cartStatus.textContent = 'Não foi possível atualizar o carrinho. Tente novamente.';
+  } finally {
+    removing = false;
+    renderCart();
+    if (cartPop.classList.contains('open') && document.activeElement === document.body) {
+      const next = clear ? null : cartList.querySelector('button[data-remove="' + index + '"]:enabled');
+      (next || cartList.querySelector('button:enabled') || cartClose).focus();
+    }
+  }
+}
+
+cartClear.addEventListener('click', () => removeCartItems());
+cartList.addEventListener('click', event => {
+  const button = event.target.closest('button[data-remove]');
+  if (button) void removeCartItems(Number(button.dataset.remove));
 });
 cartCheckout.addEventListener('click', async () => {
-  if (checkoutBusy || !cart.state.items.length) return;
+  if (checkoutBusy || removing || !cart.state.items.length) return;
   checkoutBusy = true;
+  cartStatus.dataset.action = 'checkout';
   cartStatus.textContent = '';
   renderCart();
 
@@ -3582,7 +3611,7 @@ confirmNew.addEventListener('click', () => {
 });
 document.addEventListener('click', e => {
   if (!cartPop.classList.contains('open')) return;
-  if (!cartPop.contains(e.target) && !basketBtn.contains(e.target)) {
+  if (!e.composedPath().includes(cartPop) && !e.composedPath().includes(basketBtn)) {
     setCartOpen(false);
   }
 });

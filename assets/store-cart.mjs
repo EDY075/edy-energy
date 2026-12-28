@@ -62,7 +62,7 @@ export function createCart(onChange) {
     onChange(cart);
   });
 
-  function update(change, { persistent = false } = {}) {
+  function update(change, { persistent = false, strictWrite = false } = {}) {
     const run = () => {
       if (storage) cart = parseCart(storage.getItem(CART_KEY));
       const next = { ...cart, items: [...cart.items] };
@@ -72,6 +72,7 @@ export function createCart(onChange) {
         storage?.setItem(CART_KEY, JSON.stringify(next));
       } catch {
         if (persistent) throw new Error('Libere espaço no armazenamento do site para confirmar o pedido.');
+        if (strictWrite) throw new Error('Não foi possível salvar o carrinho.');
         storage = null;
       }
       cart = next;
